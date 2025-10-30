@@ -1,6 +1,7 @@
 import { useRef, useState, type FormEvent } from "react"
 
 import { Ollama } from 'ollama'
+import { tryCatch } from "./helper"
 
 const API_BASE_URL = 'https://pdf-api.techkanna.com'
 const ollama = new Ollama({ host: 'https://ollama.techkanna.com' })
@@ -32,38 +33,32 @@ type Transaction = {
 
 
 const getPageContents = async (file:FormData):Promise<PagesResponse> => {
-  try {
-    const res = await fetch(`${API_BASE_URL}/extract-pdf`, {
-      method: 'POST',
-      body: file
-    })
-    if(!res.ok) return {pages: []}
-    const data = await res.json()
-    return data
-  } catch(err) {
-    console.error(err)
-    return {pages: []}
-  }  
+  const [err, res] = await tryCatch(fetch(`${API_BASE_URL}/extract-pdf`, {
+    method: 'POST',
+    body: file
+  }))
+
+  if(err) return {pages: []}
+  
+  return await res.json()
 }
 
 
 const getStructuredData = async (pageContent: string):Promise<Transaction[] | null> =>{
-  try {
-    const response = await ollama.chat({
-      model: 'llama3.2',
-      messages: [
-        { role: 'system', content: SYSTEM_PROMPT },
-        { role: 'user', content: pageContent },
-      ],
-      stream: false,
-      format: 'json'
-    })
-    const transactionObject = JSON.parse(response.message.content) as {transactions: Transaction[]}
-    return transactionObject.transactions || [] 
-  } catch (error) {
-    console.error(error);
-    return null
-  }
+  const [err, response] = await tryCatch(ollama.chat({
+    model: 'llama3.2',
+    messages: [
+      { role: 'system', content: SYSTEM_PROMPT },
+      { role: 'user', content: pageContent },
+    ],
+    stream: false,
+    format: 'json'
+  }))
+  
+  if(err) return null
+
+  const transactionObject = JSON.parse(response.message.content) as {transactions: Transaction[]}
+  return transactionObject.transactions || []
 }
 
 
@@ -81,9 +76,10 @@ const PDFForm = () =>{
     setTransactions(trans.flatMap((tra)=>tra, 2) as Transaction[])
     console.log("transactions", trans);
   }
-  return <>
+
+  return <div>
   <form onSubmit={onSubmit} className="m-4 flex gap-4 flex-col">
-    <input ref={fileInputRef} type="file" className="h-24 cursor-pointer bg-amber-200" accept=".pdf" />
+    <input required ref={fileInputRef} type="file" className="h-24 cursor-pointer bg-amber-200" accept=".pdf" />
 
     <button className="p-2 cursor-pointer bg-amber-950 text-white" type="submit">Submit</button>
   </form>
@@ -113,7 +109,7 @@ const PDFForm = () =>{
         ))}
       </tbody>
     </table>
-  </>
+  </div>
 }
 
 const PDFtoCSV = () =>{
